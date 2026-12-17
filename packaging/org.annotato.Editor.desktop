@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Annotato
+GenericName=Screenshot and Image Markup
+Comment=Screenshot annotation and image markup editor: draw, highlight, add shapes and text, crop and copy images.
+Exec=annotato %F
+TryExec=annotato
+Icon=org.annotato.Editor
+Terminal=false
+Categories=Graphics;2DGraphics;
+Keywords=Screenshot;Screenshots;Screen Capture;Markup;Annotation;Annotate;Image;Image Editor;Picture;Clipboard;Draw;Drawing;Highlight;Highlighter;Text;Shapes;Crop;Redact;
+MimeType=image/png;image/jpeg;image/gif;image/bmp;image/x-bmp;image/x-ms-bmp;image/tiff;image/webp;image/svg+xml;image/svg+xml-compressed;image/x-icon;image/vnd.microsoft.icon;image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/x-xpixmap;
+StartupNotify=true
+StartupWMClass=org.annotato.Editor
