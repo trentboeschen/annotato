@@ -81,9 +81,14 @@ class Window(Adw.ApplicationWindow):
             b=Gtk.Button(); da=Gtk.DrawingArea(content_width=22,content_height=22); r=Gdk.RGBA(); r.parse(color)
             da.set_draw_func(lambda a,c,w,h,r=r:(c.set_source_rgb(r.red,r.green,r.blue),c.arc(w/2,h/2,8,0,2*math.pi),c.fill_preserve(),c.set_source_rgb(.45,.45,.45),c.set_line_width(1),c.stroke()))
             b.set_child(da); self.describe(b,name+' '+color); b.connect('clicked',lambda b,r=r:(self.colorbtn.set_rgba(r),self.change_color(self.colorbtn),palette_pop.popdown())); swatches.attach(b,i%4,i//4,1,1)
-        self.color_preview=Gtk.DrawingArea(content_width=16,content_height=16)
-        self.color_preview.set_draw_func(self.paint_color_preview)
-        palette_content=Gtk.Box(spacing=5); palette_content.append(self.image('palette')); palette_content.append(self.color_preview); palette.set_child(palette_content)
+        # Use the existing symbolic outline itself as the color indicator.
+        # A unique CSS selector lets separate editor windows have distinct colors.
+        self.palette_button=palette; self.palette_icon=self.image('palette')
+        self.palette_icon.set_name(f'annotato-palette-{id(self):x}')
+        self.palette_css=Gtk.CssProvider()
+        self.update_palette_icon()
+        Gtk.StyleContext.add_provider_for_display(self.get_display(),self.palette_css,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        palette.set_child(self.palette_icon)
 
         style_menu,style_pop,style_body=self.menu('Stroke, opacity, text and fill settings','sliders-horizontal'); toolbar.append(style_menu)
         settings=Gtk.Grid(column_spacing=12,row_spacing=8); style_body.append(settings)
@@ -229,15 +234,27 @@ class Window(Adw.ApplicationWindow):
         self.shape=n
         for menu in self.shape_menus: self.describe(menu,'Choose shape: '+n)
         self.choose('Shape')
-    def paint_color_preview(self,a,c,w,h):
-        c.set_source_rgb(*self.color); c.arc(w/2,h/2,min(w,h)/2-1,0,2*math.pi); c.fill_preserve(); c.set_source_rgb(.45,.45,.45); c.set_line_width(1); c.stroke()
+    def update_palette_icon(self):
+        # GTK symbolic foreground recolors the outline, not its empty interior.
+        r,g,b=(max(0,min(255,round(c*255))) for c in self.color)
+        color=f'#{r:02x}{g:02x}{b:02x}'
+        brightness=(.2126*r+.7152*g+.0722*b)/255
+        # Preserve the chosen foreground even for black/white, with a faint
+        # opposing shadow to keep the icon legible against matching themes.
+        shadow='none'
+        if brightness<.20: shadow='0 0 1px rgba(255,255,255,0.85)'
+        elif brightness>.85: shadow='0 0 1px rgba(0,0,0,0.85)'
+        self.palette_css.load_from_string(f'image#{self.palette_icon.get_name()} {{ color: {color}; -gtk-icon-shadow: {shadow}; }}')
+        self.describe(self.palette_button,'Annotation color: '+color.upper())
     def change_color(self,b):
-        r=b.get_rgba(); self.change('color',(r.red,r.green,r.blue)); self.color_preview.queue_draw()
+        r=b.get_rgba(); self.change('color',(r.red,r.green,r.blue))
     def change(self,k,v):
         setattr(self,k,v)
+        if k=='color': self.update_palette_icon()
         if self.selected is not None: self.checkpoint(); self.objects[self.selected][k]=v; self.area.queue_draw()
     def on_close(self,*a):
         self.cancel_startup_clipboard()
+        Gtk.StyleContext.remove_provider_for_display(self.get_display(),self.palette_css)
         try:
             self.config.parent.mkdir(parents=True,exist_ok=True); self.config.write_text(json.dumps(dict(tool=self.tool,color=self.color,width=self.width,opacity=self.opacity,style=self.style,font=self.font,shape=self.shape,size=[self.get_width(),self.get_height()])))
         except OSError: pass
