@@ -4,9 +4,7 @@ Native Python/GTK4/Libadwaita/Cairo clipboard-first screenshot annotation and im
 
 ## Install or upgrade
 
-    sudo apt install ./annotato_1.1.2_all.deb
-
-The package replaces/conflicts with `screenshot-markup`, so APT may ask to remove the old package during installation. A compatibility launcher named `screenshot-markup` remains installed; existing shortcuts using that command still work. Preferences are read from the old configuration file if the new one is not present; Annotato writes its own preferences without deleting the old file. The desktop ID changes, so re-pin Annotato to the dock if the old pin disappears.
+    sudo apt install ./annotato_1.1.4_all.deb
 
 Search for Annotato, screenshot, markup, annotation, image editor or clipboard in Ubuntu's application list. Pin Annotato to the dock using its context menu. To launch from a terminal, run `annotato`.
 
