@@ -1,6 +1,6 @@
 # Annotato 1.1.2
 
-Formerly Screenshot Markup. Native Python/GTK4/Libadwaita/Cairo clipboard-first screenshot annotation and image markup editor. Intended for Ubuntu 24.04 and 26.04 GNOME, with Wayland and X11 clipboard helpers. No runtime network access or application-managed image history.
+Native Python/GTK4/Libadwaita/Cairo clipboard-first screenshot annotation and image markup editor. Intended for Ubuntu 24.04 and 26.04 GNOME, with Wayland and X11 clipboard helpers. No runtime network access or application-managed image history.
 
 ## Install or upgrade
 
