@@ -52,7 +52,10 @@ class FakeFile:
 class StartupClipboardTests(unittest.TestCase):
     def setUp(self):
         self.glib = FakeGLib()
-        scope = {'GLib': self.glib, 'Gio': SimpleNamespace(Cancellable=Cancellable)}
+        self.removed_providers = []
+        gtk = SimpleNamespace(StyleContext=SimpleNamespace(
+            remove_provider_for_display=lambda display, provider: self.removed_providers.append((display, provider))))
+        scope = {'GLib': self.glib, 'Gio': SimpleNamespace(Cancellable=Cancellable), 'Gtk': gtk}
         exec(compile(ast.Module(body=CONSTANTS + METHODS, type_ignores=[]), '<clipboard>', 'exec'), scope)
         class FakeWindow:
             def __init__(self):
@@ -69,6 +72,9 @@ class StartupClipboardTests(unittest.TestCase):
                 self.next_handler = 0
                 self.notifications = []
                 self.loaded = []
+                self.display = object()
+                self.palette_css = object()
+            def get_display(self): return self.display
             def connect(self, signal, handler):
                 assert signal == 'notify::is-active'
                 self.next_handler += 1
@@ -175,6 +181,7 @@ class StartupClipboardTests(unittest.TestCase):
             def parent(self): raise OSError()
         self.w.config = BadConfig()
         self.assertFalse(self.w.on_close())
+        self.assertEqual(self.removed_providers, [(self.w.display, self.w.palette_css)])
         self.w.clip.deliver(b'old')
         self.assertFalse(self.w.loaded)
         self.assert_stopped()
