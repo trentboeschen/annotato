@@ -4,60 +4,95 @@ Native Python/GTK4/Libadwaita/Cairo clipboard-first screenshot annotation and im
 
 ## Install or upgrade
 
-    sudo apt install ./annotato_1.1.4_all.deb
+Download the `.deb` from [GitHub Releases](https://github.com/trentboeschen/annotato/releases) and install it:
+
+```sh
+sudo apt install ./annotato_1.1.5_all.deb
+```
 
 Search for Annotato, screenshot, markup, annotation, image editor or clipboard in Ubuntu's application list. Pin Annotato to the dock using its context menu. To launch from a terminal, run `annotato`.
 
-Under Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, add `annotato` with your preferred shortcut (e.g. Super+Shift+A). The installer does not change shortcut assignments or file defaults.
+Under Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, add `annotato` with your preferred shortcut (e.g. Super+Shift+A). The installer does not change shortcut assignments or file defaults. Annotato's sole supported command is `annotato`; update any older shortcuts to this command.
 
 ## Open image files
 
 Annotato registers PNG, JPEG, GIF, BMP, TIFF, WebP, SVG, ICO and several portable bitmap formats with the desktop. Right-click a file in Files (Nautilus) and select Open With > Annotato, or use:
 
-    annotato /path/to/image.png
-    annotato first.png second.jpg
+```sh
+annotato /path/to/image.png
+annotato first.png second.jpg
+```
 
-A file launch opens the requested file (one editor window per image) instead of importing the clipboard. A normal launch without file arguments requests the clipboard image after the window first receives keyboard focus. File import decodes to a raster image; animated GIF/WebP and multipage TIFF are not animation or page editors (only a decoded still image is used), and SVG is rasterized. PNG is the output format. WebP and SVG loader packages are explicit dependencies. An unreadable image produces an error; it does not silently substitute a clipboard image. Annotato is offered as an available handler and does not replace the user's default viewer.
+A file launch opens the requested file (one editor window per image) instead of importing the clipboard. File import decodes to a raster image; animated GIF/WebP and multipage TIFF are not animation or page editors (only a decoded still image is used), and SVG is rasterized. PNG is the output format. An unreadable image produces an error rather than substituting clipboard contents. Annotato does not replace the default viewer.
 
 ## Use
 
-Copy a screenshot using your normal capture tool. Launch Annotato; it requests the current clipboard image automatically once the window receives keyboard focus. Version 1.1.2 fixes a launch timing race: presenting the window does not guarantee that the Wayland compositor has delivered a clipboard offer. Annotato waits for the active-window notification and makes up to six asynchronous read attempts, 200 ms apart after failures, while the editor is focused and still empty. On success, exhaustion, focus loss after the first activation, manual paste, file opening, or close, automatic import stops. It does not continuously monitor the clipboard or require any new permissions or dependencies. If the window is not granted focus at launch, the first activation (e.g. by clicking the window) starts the import. If no image is available, use the Paste or Open icons, or drag a local image file onto the window.
+Copy a screenshot using your normal capture tool. Launch Annotato; it requests the clipboard image automatically after the editor first receives keyboard focus, retrying up to six times at 200 ms intervals after failures while the editor is focused and still empty. On success, exhaustion, focus loss after initial activation, manual paste, file opening, or close, automatic import stops. If no image is available, use the Paste or Open icons or drag a local image file onto the window.
 
-The interface uses locally bundled Lucide/Feather-derived GTK symbolic icons for action and tool buttons, with hover tooltips and explicit accessibility labels. Version 1.1.1 fixes solid silhouettes and missing open-line icons: each visible stroke is converted into explicit filled outline geometry, preserving hollow interiors and theme-based recoloring on legacy and newer GTK. All menu icons use the same 20-pixel size as action icons. Color swatches and original vector shape previews use their actual graphical appearance. System-owned file/color picker dialogs retain their native controls.
+The interface uses locally bundled Lucide/Feather-derived GTK symbolic icons, with hover tooltips and accessibility labels. The wide toolbar collapses into a hamburger popover at approximately 980 text-scaled logical pixels, without horizontal scrolling. Selection-edit controls appear only when an annotation is selected; Edit Text appears only for a text selection. The palette icon shows the current annotation color. The Shape button shows the current shape and has a dropdown to choose another shape. The picker uses a five-column grid, paginated at 25 shapes per page.
 
-The wide toolbar exposes all drawing and selection-edit actions. At approximately 980 logical text-scaled pixels, the drawing and selection-edit groups collapse into a hamburger popover, which shows the active tool and contains every hidden action. The shape picker, color palette, stroke/text/fill settings, Undo and Redo remain available. The toolbar never uses a horizontal scrolling container. The minimum window size is 420 × 300 logical pixels; resize the window to verify the compact layout on your display and text-scale setting.
+Draw pen strokes, highlights, arrows, lines, rectangles, ellipses, text or shapes. Click to stamp a shape or drag to size. Use the palette menu for preset and custom colors. Use the sliders menu for width, opacity, text size and fill. Outline, Filled and Translucent are offered for shapes with supported closed fill geometry; outline-only shapes disable the other two fill modes. The fill choice for other shapes is retained. Select an annotation to move, resize, rotate, edit text, change styling or delete. Selection uses bounding boxes.
 
-Draw pen strokes, highlights, arrows, lines, rectangles, ellipses, text or shapes. The shape menu has 18 original vector designs; click to stamp or drag to size. Use the palette menu for preset colors and the custom color picker. Use the sliders menu for width, opacity, text size and fill. Select an annotation to move it by dragging, resize with Smaller/Larger, rotate in 15-degree steps, edit text, change styling or delete. Selection uses bounding boxes. Crop by dragging the region to keep; Redact creates an opaque black region in the flattened output (review before sharing). Undo/redo supports 40 operations. Fit returns to fit-to-window; zoom is centered and does not include panning.
+Crop by dragging the region to keep; Redact creates an opaque black region in the flattened output (review before sharing). Undo/redo supports 40 operations. Fit returns to fit-to-window; zoom is centered and does not include panning.
 
 - Ctrl+V: paste (replaces current image and annotations)
 - Ctrl+C: copy flattened image, keep editor open
 - Ctrl+Enter: copy flattened image and close
 - Ctrl+O / Ctrl+S: open / save PNG
-- Ctrl+Z / Ctrl+Shift+Z: undo / redo
+- Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y: undo / redo
 - Delete: delete selected annotation
 
-Copy & Close hands PNG bytes to wl-copy on Wayland or xclip on X11. These utilities may stay alive as clipboard owners until replaced; this is not a permanent application service. If the helper fails, the editor stays open and attempts normal GTK clipboard copy. Clipboard managers, including Copyous, remain independent; their retention policies still apply. Opening/pasting a new image replaces the current work; closing discards unsaved work. No image files are written unless Save PNG is used. Settings (tool, color, width, opacity, shape, text size, window size) are stored in ~/.config/annotato/settings.json. No position restoration is attempted on Wayland.
+Copy & Close hands PNG bytes to `wl-copy` on Wayland or `xclip` on X11. These utilities may stay alive as clipboard owners until replaced; this is not a permanent application service. If the helper fails, the editor stays open and attempts normal GTK clipboard copy. Clipboard managers, including Copyous, remain independent; their retention policies still apply. Opening/pasting a new image replaces the current work; closing discards unsaved work. No image files are written unless Save PNG is used.
 
-## Build
+Settings (tool, color, width, opacity, shape, text size, window size) are stored in `~/.config/annotato/settings.json`. No position restoration is attempted on Wayland.
 
-    ./build.sh
+## Add annotation shapes
 
-Requires dpkg-deb and standard shell utilities. Run the source directly with `/usr/bin/python3 app/main.py` after installing the dependencies listed in build.sh. Local SVG icons are adapted from Lucide (and Feather) for GTK symbolic rendering; the source snapshot uses some earlier/adapted paths rather than claiming byte-for-byte parity with a single upstream release. Original stroked SVGs are kept in `icons-source/`. To regenerate the GTK-compatible versions after editing, run `python3 tools/generate-symbolic-icons.py` with Inkscape installed. The generated fill-only SVGs are committed and packaged; neither Inkscape nor CairoSVG is a build/runtime dependency. See LUCIDE-LICENSE. The 18 stamp designs and the application icon remain original artwork. Application source license: MIT. The maintainer address in the package is a placeholder for local distribution.
+The `shapes-source/` folder is the authoritative library. Drop a standard stroked SVG from [Lucide](https://lucide.dev/icons/) into this folder with a lowercase kebab-case filename (e.g. `thumbs-up.svg`). No registration list or Python editing is required. The compiler generates the normalized Cairo instructions during the build. The original 18 shapes have been migrated to SVG and retained. Additional SVGs are discovered automatically, and the picker is alphabetical.
+
+Automatic fill classification is conservative. Top-level closed contours fill, open strokes remain strokes, and nested contours default to details. Optional adjacent `NAME.fill.json` overrides specify intentional holes, stroke-only shapes or custom closed fill geometry. The compiler rejects unsupported SVG features and invalid overrides. See [the shape source documentation](shapes-source/README.md) for the complete SVG subset, override format and validation examples.
+
+## Build locally
+
+The root `VERSION` file is the source of truth for the package version. The package build requires Python 3 (standard library only for shape generation), `dpkg-deb` and standard shell utilities. `build.sh` regenerates the shapes before packaging them, without downloading any dependencies. The generated registry is ignored in Git.
+
+```sh
+sh build.sh dist
+```
+
+For source-level development, install the runtime dependencies listed in `build.sh` and the test dependencies:
+
+```sh
+sudo apt install python3-cairo python3-cairosvg python3-pil desktop-file-utils
+/usr/bin/python3 tools/generate_shapes.py --report dist/shape-report.json
+/usr/bin/python3 -m unittest discover -s tests -v
+/usr/bin/python3 tools/preview_shapes.py --output dist
+/usr/bin/python3 app/main.py
+```
+
+The preview tool generates `dist/shape-preview-01.png` and subsequent pages as needed. The generator writes `app/generated_shapes.py`, which is imported by the runtime; there is no XML parsing dependency in the installed package. A source archive can include a generated snapshot for immediate source launches; it will be regenerated on every package build.
+
+Toolbar icon sources are separate (`icons-source/`). Regenerate their GTK-compatible outline geometry only when changing toolbar icons, using `python3 tools/generate-symbolic-icons.py` with Inkscape installed. Those generated toolbar icon assets are committed. CairoSVG and Pillow are test dependencies, not runtime dependencies. The runtime package dependencies are unchanged by the SVG shape compiler. Application source and original artwork: MIT; see also `LUCIDE-LICENSE` for the adapted icon assets and Lucide-derived shape additions.
+
+## Release using GitHub Actions
+
+Update `VERSION`, commit all source and test changes, and push/merge into `main` before tagging that commit. For example:
+
+```sh
+git tag -a v1.1.5 -m 'Annotato v1.1.5'
+git push origin v1.1.5
+```
+
+The tag-triggered workflow checks that the tag matches `VERSION`, installs test dependencies, generates the library and JSON classification report, tests the app, renders preview sheets, builds and validates the package, and creates a GitHub Release or uploads to the corresponding existing release. It attaches the `.deb`, `SHA256SUMS`, `shape-report.json`, and `shape-preview-*.png`. A manual workflow dispatch can rebuild an existing tag using that tag's source. The workflow does not commit generated files back to `main`.
 
 ## Validation and limitations
 
-The build environment does not include PyGObject/GTK4/Libadwaita and cannot reach the package repositories. Python compilation, simulated focus/clipboard startup state-machine tests, Cairo drawing/model tests, icon SVG parsing/rendering (including comparison to original Lucide outlines and simulated symbolic recoloring), packaging metadata and source archive checks are possible, but live graphical launch, actual GTK symbolic recoloring, breakpoint layout, GNOME application search, MIME handler registration, real desktop file launch, clipboard import/persistence (including Copyous) and Ubuntu version compatibility require testing on the target desktop.
-
-Suggested desktop smoke test:
-
-1. Capture an image with Ubuntu's built-in screenshot tool. Launch with no arguments from a custom shortcut and confirm that it loads automatically without pressing Paste. Repeat from the dock and the application list, with Copyous enabled. Try a text-only clipboard: the editor should remain empty after the bounded retries, and later clipboard changes must not automatically replace the image. If focus is denied by the desktop, activate the Annotato window. Test that manual paste and file opening cancel any pending automatic import.
-2. Resize the window past the breakpoint; verify the hamburger appears and exposes the same controls, and the active tool remains selected after resizing. Hover over each action icon, and test both light and dark themes.
-3. Open a different PNG or JPEG in Nautilus with Annotato while a screenshot remains on the clipboard. Confirm the requested file appears. Try a WebP and SVG as well. Confirm that opening two files opens two windows.
-4. Draw, highlight, stamp and add text, then Copy & Close and paste into another app. Repeat with Copyous enabled. Check full-resolution export, shape editing, crop, undo and redaction.
-5. Run `annotato` from a terminal if startup fails to capture diagnostics. Use `gio mime image/png` to check the registered/recommended image handlers (the existing default should not change).
+Geometry, rendering, packaging, and simulated UI/clipboard contracts can be tested headlessly. The build environment used for this release lacks the GTK4 Python bindings and cannot fetch system packages. Actual GNOME desktop rendering, responsive toolbar/popover dismissal, MIME integration and clipboard import/export (including Copyous) still require smoke tests on Ubuntu. In particular, test all fill modes, switching from an outline-only shape to a filled shape, more than one page of shapes, and the compact toolbar. Confirm file-open launch and clipboard-first launch remain distinct. Test Copy & Close with a native Ubuntu screenshot. No GitHub runner was executed during the local build.
 
 ## Remove
 
-    sudo apt remove annotato
+```sh
+sudo apt remove annotato
+```
 
-Optional: remove ~/.config/annotato to reset preferences. The old ~/.config/screenshot-markup directory is left untouched.
+Optionally remove `~/.config/annotato` to reset preferences.

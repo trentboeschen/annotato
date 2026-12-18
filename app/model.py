@@ -1,6 +1,6 @@
 import math, copy
 import cairo
-from shapes import path, details
+from shapes import draw_shape
 
 def bounds(o):
     if o['tool'] in ('Pen','Highlighter','Arrow','Line'):
@@ -20,19 +20,18 @@ def draw(c,o):
         c.select_font_face('Sans',cairo.FONT_SLANT_NORMAL,cairo.FONT_WEIGHT_BOLD); c.set_font_size(o['font']);
         for i,line in enumerate(o['text'].splitlines()): c.move_to(x,y+o['font']*(1+1.2*i)); c.show_text(line)
     elif t=='Redact': c.set_source_rgb(0,0,0); c.rectangle(x,y,w,h); c.fill()
+    elif t=='Shape':
+        draw_shape(c,o['shape'],x,y,w,h,color,a,lw,o.get('style','Outline'))
     else:
         if t=='Rectangle': c.rectangle(x,y,w,h)
         else:
             c.save(); c.translate(x,y); c.scale(max(w,.01),max(h,.01))
-            if t=='Ellipse': c.arc(.5,.5,.5,0,2*math.pi); c.close_path()
-            else: path(c,o['shape'])
+            c.arc(.5,.5,.5,0,2*math.pi); c.close_path()
             c.restore()
         style=o.get('style','Outline')
         if style!='Outline':
             c.set_source_rgba(*color,a*(.25 if style=='Translucent' else 1)); c.fill_preserve(); c.set_source_rgba(*color,a)
         c.stroke()
-        if t=='Shape':
-            c.save(); c.translate(x,y); c.scale(max(w,.01),max(h,.01)); details(c,o['shape']); c.restore(); c.set_source_rgba(*( (1,1,1) if style=='Filled' else color),a); c.stroke()
     c.restore()
 
 def transform(o,dx=0,dy=0,s=1):

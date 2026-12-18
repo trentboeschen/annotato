@@ -4,7 +4,7 @@ from pathlib import Path
 gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); gi.require_version('Gdk','4.0'); gi.require_version('GdkPixbuf','2.0')
 from gi.repository import Gtk, Adw, Gdk, Gio, GLib, GdkPixbuf, Pango
 from model import draw,bounds,transform
-from shapes import NAMES
+from shapes import NAMES, DEFAULT, supports_fill
 APP = 'org.annotato.Editor'
 STARTUP_CLIPBOARD_ATTEMPTS = 6
 STARTUP_CLIPBOARD_RETRY_MS = 200
@@ -21,19 +21,18 @@ def icon_name(name):
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app,title='Annotato',default_width=1100,default_height=780)
-        self.base=None; self.objects=[]; self.undo_stack=[]; self.redo_stack=[]; self.selected=None; self.draft=None; self.start=None; self.original=None; self.scale=1; self.offset=(0,0); self.zoom=1; self.tool='Pen'; self.shape='Heart'; self.color=(.9,.12,.19); self.width=5; self.opacity=1; self.style='Outline'; self.font=28; self.clip=self.get_display().get_clipboard(); self.load_serial=0
+        self.base=None; self.objects=[]; self.undo_stack=[]; self.redo_stack=[]; self.selected=None; self.draft=None; self.start=None; self.original=None; self.scale=1; self.offset=(0,0); self.zoom=1; self.tool='Pen'; self.shape=DEFAULT; self.color=(.9,.12,.19); self.width=5; self.opacity=1; self.style='Outline'; self.font=28; self.clip=self.get_display().get_clipboard(); self.load_serial=0
         self.startup_clipboard_pending=False
         self.startup_clipboard_attempts=0
         self.startup_clipboard_source=0
         self.startup_clipboard_handler=0
         self.startup_clipboard_cancellable=None
         self.config=Path(GLib.get_user_config_dir())/'annotato'/'settings.json'
-        old_config=self.config.parent.parent/'screenshot-markup'/'settings.json'
         try:
-            p=json.loads((self.config if self.config.exists() else old_config).read_text()); self.tool=p.get('tool','Pen'); self.color=tuple(p.get('color',self.color)); self.width=p.get('width',5); self.shape=p.get('shape','Heart'); self.opacity=p.get('opacity',1); self.style=p.get('style','Outline'); self.font=p.get('font',28); self.set_default_size(*p.get('size',[1100,780]))
+            p=json.loads(self.config.read_text()); self.tool=p.get('tool','Pen'); self.color=tuple(p.get('color',self.color)); self.width=p.get('width',5); self.shape=p.get('shape',DEFAULT); self.opacity=p.get('opacity',1); self.style=p.get('style','Outline'); self.font=p.get('font',28); self.set_default_size(*p.get('size',[1100,780]))
         except (OSError,ValueError,TypeError): pass
         if self.tool not in TOOLS: self.tool='Pen'
-        if self.shape not in NAMES: self.shape='Heart'
+        if self.shape not in NAMES: self.shape=DEFAULT
         if self.style not in ('Outline','Filled','Translucent'): self.style='Outline'
         theme=Gtk.IconTheme.get_for_display(self.get_display()); icon_root=Path(__file__).resolve().parent/'icons'
         if str(icon_root) not in theme.get_search_path(): theme.add_search_path(str(icon_root))
@@ -99,6 +98,7 @@ class Window(Adw.ApplicationWindow):
         self.spin(settings,1,'Opacity %',5,100,self.opacity*100,lambda v:self.change('opacity',v/100))
         self.spin(settings,2,'Text size',8,200,self.font,lambda v:self.change('font',v))
         self.build_fill_controls(settings)
+        style_pop.connect('notify::visible',lambda p,*_:self.sync_fill_controls() if p.get_visible() else None)
         self.wide_edit=wide_edit=Gtk.Box(spacing=4)
         wide_edit.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         wide_edit_controls=Gtk.Box(spacing=2); wide_edit.append(wide_edit_controls)
@@ -200,10 +200,26 @@ class Window(Adw.ApplicationWindow):
         def select_shape(n):
             self.set_shape(n); shape_pop.popdown()
             if parent_pop is not None: parent_pop.popdown()
-        for i,n in enumerate(NAMES):
-            b=Gtk.Button(); d=Gtk.DrawingArea(content_width=34,content_height=34)
-            d.set_draw_func(lambda a,c,w,h,n=n:draw(c,dict(tool='Shape',shape=n,x=4,y=4,w=w-8,h=h-8,color=(.75,.2,.5),opacity=1,width=2,style='Outline')))
-            b.set_child(d); self.describe(b,n); b.connect('clicked',lambda b,n=n:select_shape(n)); grid.attach(b,i%5,i//5,1,1)
+        page_size=25; page_count=(len(NAMES)+page_size-1)//page_size; page=0
+        navigation=Gtk.Box(spacing=6,halign=Gtk.Align.CENTER)
+        previous=Gtk.Button(icon_name='pan-start-symbolic'); self.describe(previous,'Previous shapes')
+        indicator=Gtk.Label(); following=Gtk.Button(icon_name='pan-end-symbolic'); self.describe(following,'Next shapes')
+        navigation.append(previous); navigation.append(indicator); navigation.append(following)
+        shape_body.append(navigation); navigation.set_visible(page_count>1)
+        def show_page(index):
+            nonlocal page
+            page=max(0,min(page_count-1,index))
+            while grid.get_first_child() is not None: grid.remove(grid.get_first_child())
+            for i,n in enumerate(NAMES[page*page_size:(page+1)*page_size]):
+                b=Gtk.Button(); d=Gtk.DrawingArea(content_width=34,content_height=34)
+                d.set_draw_func(lambda a,c,w,h,n=n:draw(c,dict(tool='Shape',shape=n,x=4,y=4,w=w-8,h=h-8,color=(.75,.2,.5),opacity=1,width=2,style='Outline')))
+                b.set_child(d); self.describe(b,n+(' (outline only)' if not supports_fill(n) else ''))
+                b.connect('clicked',lambda b,n=n:select_shape(n)); grid.attach(b,i%5,i//5,1,1)
+            indicator.set_text(f'{page+1} / {page_count}')
+            previous.set_sensitive(page>0); following.set_sensitive(page+1<page_count)
+        previous.connect('clicked',lambda _:show_page(page-1)); following.connect('clicked',lambda _:show_page(page+1))
+        shape_pop.connect('notify::visible',lambda p,*_:show_page(NAMES.index(self.shape)//page_size) if p.get_visible() else None)
+        show_page(NAMES.index(self.shape)//page_size)
         return menu
     def build_edit_controls(self,container,pop=None):
         actions=[('Smaller','shrink',lambda:self.modify(s=.85)),('Larger','expand',lambda:self.modify(s=1.18)),('Rotate 15 degrees','rotate-cw',lambda:self.modify(angle=math.pi/12)),('Delete selection (Delete)','trash-2',self.delete),('Edit text','file-pen',self.edit_text)]
@@ -221,6 +237,7 @@ class Window(Adw.ApplicationWindow):
     def set_selection(self,index):
         self.selected=index
         self.sync_edit_controls()
+        if hasattr(self,'fill_buttons'): self.sync_fill_controls()
     def build_fill_controls(self,settings):
         # Keep fill choices inside the existing popover; a Gtk.DropDown
         # opens a second modal popover and can leave the parent input grab stuck.
@@ -239,8 +256,24 @@ class Window(Adw.ApplicationWindow):
         # not change the model or create an undo checkpoint.
         for b,style in buttons:
             if style==self.style: b.set_active(True)
+        self.fill_buttons=dict((style,b) for b,style in buttons)
+        self.syncing_fill=False
         for b,style in buttons:
-            b.connect('toggled',lambda b,style=style:self.change('style',style) if b.get_active() else None)
+            b.connect('toggled',lambda b,style=style:self.change('style',style) if b.get_active() and not self.syncing_fill else None)
+    def fill_context(self):
+        if self.selected is not None and 0<=self.selected<len(self.objects):
+            obj=self.objects[self.selected]
+            return obj['tool']!='Shape' or supports_fill(obj['shape']),obj.get('style',self.style)
+        return self.tool!='Shape' or supports_fill(self.shape),self.style
+    def sync_fill_controls(self):
+        allowed,style=self.fill_context()
+        self.syncing_fill=True
+        try:
+            for name,b in self.fill_buttons.items():
+                b.set_sensitive(allowed or name=='Outline')
+                self.describe(b,'Shape fill: '+name+(' (unavailable for this outline-only shape)' if not allowed and name!='Outline' else ''))
+            self.fill_buttons[style if allowed else 'Outline'].set_active(True)
+        finally: self.syncing_fill=False
     def spin(self,grid,row,label,lo,hi,value,fn):
         grid.attach(Gtk.Label(label=label,xalign=0),0,row,1,1); b=Gtk.SpinButton.new_with_range(lo,hi,1); b.set_value(value); self.describe(b,label); b.connect('value-changed',lambda b:fn(b.get_value())); grid.attach(b,1,row,1,1)
     def notify(self,msg): self.toast.add_toast(Adw.Toast.new(msg))
@@ -259,6 +292,7 @@ class Window(Adw.ApplicationWindow):
                 label=t
             self.describe(self.compact_button,'Tools and editing (current: '+label+')')
         if changed: self.set_selection(None)
+        if hasattr(self,'fill_buttons'): self.sync_fill_controls()
         if hasattr(self,'area'): self.area.queue_draw()
     def set_shape(self,n):
         self.shape=n
@@ -396,7 +430,7 @@ class Window(Adw.ApplicationWindow):
                 if bx-pad<=px<=bx+bw+pad and by-pad<=py<=by+bh+pad: index=i; self.original=copy.deepcopy(self.objects[i]); break
             self.set_selection(index); self.area.queue_draw(); return
         if self.tool=='Text': return
-        t=self.tool; self.draft=dict(tool=t,color=self.color,width=max(12,self.width*4) if t=='Highlighter' else self.width,opacity=min(.35,self.opacity) if t=='Highlighter' else self.opacity,shape=self.shape,style=self.style,x=px,y=py,w=0,h=0)
+        t=self.tool; self.draft=dict(tool=t,color=self.color,width=max(12,self.width*4) if t=='Highlighter' else self.width,opacity=min(.35,self.opacity) if t=='Highlighter' else self.opacity,shape=self.shape,style=(self.style if t!='Shape' or supports_fill(self.shape) else 'Outline'),x=px,y=py,w=0,h=0)
         if t in ('Pen','Highlighter','Arrow','Line'): self.draft['points']=[(px,py)]
     def update(self,g,dx,dy):
         if self.start is None:return
@@ -477,4 +511,3 @@ class App(Adw.Application):
         for f in files:
             w=Window(self); w.present(); w.load_file(f)
 if __name__=='__main__': App().run(sys.argv)
-
