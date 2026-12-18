@@ -87,8 +87,7 @@ class Window(Adw.ApplicationWindow):
         self.spin(settings,0,'Width',1,100,self.width,lambda v:self.change('width',v))
         self.spin(settings,1,'Opacity %',5,100,self.opacity*100,lambda v:self.change('opacity',v/100))
         self.spin(settings,2,'Text size',8,200,self.font,lambda v:self.change('font',v))
-        style_label=Gtk.Label(label='Shape fill',xalign=0); settings.attach(style_label,0,3,1,1)
-        dd=Gtk.DropDown.new_from_strings(['Outline','Filled','Translucent']); dd.set_selected(['Outline','Filled','Translucent'].index(self.style)); self.describe(dd,'Shape fill style'); dd.connect('notify::selected',lambda d,p:self.change('style',['Outline','Filled','Translucent'][d.get_selected()])); settings.attach(dd,1,3,1,1)
+        self.build_fill_controls(settings)
         toolbar.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         self.button(toolbar,'Undo (Ctrl+Z)','undo-2',self.undo); self.button(toolbar,'Redo (Ctrl+Shift+Z)','redo-2',self.redo)
         wide_edit=Gtk.Box(spacing=2); toolbar.append(wide_edit); self.build_edit_controls(wide_edit)
@@ -173,6 +172,26 @@ class Window(Adw.ApplicationWindow):
     def build_edit_controls(self,container,pop=None):
         actions=[('Smaller','shrink',lambda:self.modify(s=.85)),('Larger','expand',lambda:self.modify(s=1.18)),('Rotate 15 degrees','rotate-cw',lambda:self.modify(angle=math.pi/12)),('Delete selection (Delete)','trash-2',self.delete),('Edit text','file-pen',self.edit_text)]
         for i,(label,icon,fn) in enumerate(actions): self.button(container,label,icon,fn,position=(i%4,i//4) if pop else None,pop=pop)
+    def build_fill_controls(self,settings):
+        # Keep fill choices inside the existing popover; a Gtk.DropDown
+        # opens a second modal popover and can leave the parent input grab stuck.
+        label=Gtk.Label(label='Shape fill',xalign=0,valign=Gtk.Align.START)
+        settings.attach(label,0,3,1,1)
+        options=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
+        settings.attach(options,1,3,1,1)
+        group=None; buttons=[]
+        for style in ('Outline','Filled','Translucent'):
+            b=Gtk.CheckButton(label=style)
+            if group is None: group=b
+            else: b.set_group(group)
+            self.describe(b,'Shape fill: '+style)
+            options.append(b); buttons.append((b,style))
+        # Initialize before connecting signals so restoring preferences does
+        # not change the model or create an undo checkpoint.
+        for b,style in buttons:
+            if style==self.style: b.set_active(True)
+        for b,style in buttons:
+            b.connect('toggled',lambda b,style=style:self.change('style',style) if b.get_active() else None)
     def spin(self,grid,row,label,lo,hi,value,fn):
         grid.attach(Gtk.Label(label=label,xalign=0),0,row,1,1); b=Gtk.SpinButton.new_with_range(lo,hi,1); b.set_value(value); self.describe(b,label); b.connect('value-changed',lambda b:fn(b.get_value())); grid.attach(b,1,row,1,1)
     def notify(self,msg): self.toast.add_toast(Adw.Toast.new(msg))
@@ -385,3 +404,4 @@ class App(Adw.Application):
         for f in files:
             w=Window(self); w.present(); w.load_file(f)
 if __name__=='__main__': App().run(sys.argv)
+
