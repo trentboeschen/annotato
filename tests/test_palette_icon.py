@@ -12,7 +12,7 @@ METHODS = {n.name: n for n in WINDOW.body if isinstance(n, ast.FunctionDef)}
 
 class PaletteIconTests(unittest.TestCase):
     def make_window(self, color=(.9, .12, .19), name='annotato-palette-abc'):
-        names = ('update_palette_icon', 'change_color', 'change')
+        names = ('update_palette_icon', 'change_color', 'change', 'refresh_shape_picker_colors')
         scope = {}
         for method in names:
             exec(compile(ast.Module(body=[METHODS[method]], type_ignores=[]),
@@ -21,6 +21,7 @@ class PaletteIconTests(unittest.TestCase):
         w = cls()
         w.color = color
         w.selected = None
+        w.shape_picker_grids = []
         w.palette_icon = SimpleNamespace(get_name=lambda: name)
         w.palette_button = object()
         w.css = []

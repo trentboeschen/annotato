@@ -53,7 +53,7 @@ class Window(Adw.ApplicationWindow):
         toolbar=Gtk.Box(spacing=4)
         self.margins(toolbar,8,6)
         root.append(toolbar)
-        self.tool_buttons={t:[] for t in TOOLS}; self.syncing_tools=False; self.shape_menus=[]; self.shape_icons=[]
+        self.tool_buttons={t:[] for t in TOOLS}; self.syncing_tools=False; self.shape_menus=[]; self.shape_icons=[]; self.shape_picker_grids=[]
         self.compact_layout=False; self.edit_text_buttons=[]
         wide=Gtk.Box(spacing=2); toolbar.append(wide)
         self.build_tools(wide)
@@ -197,6 +197,7 @@ class Window(Adw.ApplicationWindow):
         self.margins(shape_body,10,10); shape_pop.set_child(shape_body); menu.set_popover(shape_pop)
         self.shape_menus.append(menu)
         grid=Gtk.Grid(column_spacing=4,row_spacing=4); shape_body.append(grid)
+        self.shape_picker_grids.append(grid)
         def select_shape(n):
             self.set_shape(n); shape_pop.popdown()
             if parent_pop is not None: parent_pop.popdown()
@@ -212,7 +213,7 @@ class Window(Adw.ApplicationWindow):
             while grid.get_first_child() is not None: grid.remove(grid.get_first_child())
             for i,n in enumerate(NAMES[page*page_size:(page+1)*page_size]):
                 b=Gtk.Button(); d=Gtk.DrawingArea(content_width=34,content_height=34)
-                d.set_draw_func(lambda a,c,w,h,n=n:draw(c,dict(tool='Shape',shape=n,x=4,y=4,w=w-8,h=h-8,color=(.75,.2,.5),opacity=1,width=2,style='Outline')))
+                d.set_draw_func(lambda a,c,w,h,n=n:self.draw_shape_picker_preview(a,c,w,h,n))
                 b.set_child(d); self.describe(b,n+(' (outline only)' if not supports_fill(n) else ''))
                 b.connect('clicked',lambda b,n=n:select_shape(n)); grid.attach(b,i%5,i//5,1,1)
             indicator.set_text(f'{page+1} / {page_count}')
@@ -221,6 +222,19 @@ class Window(Adw.ApplicationWindow):
         shape_pop.connect('notify::visible',lambda p,*_:show_page(NAMES.index(self.shape)//page_size) if p.get_visible() else None)
         show_page(NAMES.index(self.shape)//page_size)
         return menu
+    def draw_shape_picker_preview(self,widget,c,w,h,name):
+        if min(w,h)<=8: return
+        # Read the current color at draw time, not when the page was created.
+        draw(c,dict(tool='Shape',shape=name,x=4,y=4,w=w-8,h=h-8,
+                    color=self.color,opacity=1,width=2,style='Outline'))
+    def refresh_shape_picker_colors(self):
+        # Iterate only the current page of each picker, without retaining
+        # drawing areas removed by pagination.
+        for grid in self.shape_picker_grids:
+            button=grid.get_first_child()
+            while button is not None:
+                button.get_child().queue_draw()
+                button=button.get_next_sibling()
     def build_edit_controls(self,container,pop=None):
         actions=[('Smaller','shrink',lambda:self.modify(s=.85)),('Larger','expand',lambda:self.modify(s=1.18)),('Rotate 15 degrees','rotate-cw',lambda:self.modify(angle=math.pi/12)),('Delete selection (Delete)','trash-2',self.delete),('Edit text','file-pen',self.edit_text)]
         for i,(label,icon,fn) in enumerate(actions):
@@ -316,7 +330,9 @@ class Window(Adw.ApplicationWindow):
         r=b.get_rgba(); self.change('color',(r.red,r.green,r.blue))
     def change(self,k,v):
         setattr(self,k,v)
-        if k=='color': self.update_palette_icon()
+        if k=='color':
+            self.update_palette_icon()
+            self.refresh_shape_picker_colors()
         if self.selected is not None: self.checkpoint(); self.objects[self.selected][k]=v; self.area.queue_draw()
     def on_close(self,*a):
         self.cancel_startup_clipboard()
