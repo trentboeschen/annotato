@@ -54,7 +54,7 @@ class Window(Adw.ApplicationWindow):
         toolbar=Gtk.Box(spacing=4)
         self.margins(toolbar,8,6)
         root.append(toolbar)
-        self.tool_buttons={t:[] for t in TOOLS}; self.syncing_tools=False
+        self.tool_buttons={t:[] for t in TOOLS}; self.syncing_tools=False; self.shape_menus=[]
         wide=Gtk.Box(spacing=2); toolbar.append(wide)
         self.build_tools(wide)
         # A compact tools popover replaces the full tool and selection-edit groups.
@@ -69,15 +69,6 @@ class Window(Adw.ApplicationWindow):
         compact_body.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
         edit_grid=Gtk.Grid(column_spacing=4,row_spacing=4); compact_body.append(edit_grid)
         self.build_edit_controls(edit_grid,compact_pop)
-
-        self.shape_button,shape_pop,shape_body=self.menu('Choose shape: '+self.shape,'shapes')
-        toolbar.append(self.shape_button)
-        grid=Gtk.Grid(column_spacing=4,row_spacing=4); shape_body.append(grid)
-        for i,n in enumerate(NAMES):
-            # Use the actual stamp artwork as the button's visual preview.
-            b=Gtk.Button(); d=Gtk.DrawingArea(content_width=34,content_height=34)
-            d.set_draw_func(lambda a,c,w,h,n=n:draw(c,dict(tool='Shape',shape=n,x=4,y=4,w=w-8,h=h-8,color=(.75,.2,.5),opacity=1,width=2,style='Outline')))
-            b.set_child(d); self.describe(b,n); b.connect('clicked',lambda b,n=n:(self.set_shape(n),shape_pop.popdown())); grid.attach(b,i%5,i//5,1,1)
 
         palette,palette_pop,palette_body=self.menu('Annotation color','palette'); toolbar.append(palette)
         rgba=Gdk.RGBA(); rgba.red,rgba.green,rgba.blue=self.color; rgba.alpha=1
@@ -154,11 +145,31 @@ class Window(Adw.ApplicationWindow):
             b=Gtk.ToggleButton(); b.set_child(self.image(icon)); self.describe(b,t)
             if group is not None: b.set_group(group)
             else: group=b
-            if pop: container.attach(b,i%4,i//4,1,1)
-            else: container.append(b)
+            widget=b
+            if t=='Shape':
+                widget=Gtk.Box(spacing=0); widget.add_css_class('linked'); widget.append(b)
+                widget.append(self.build_shape_picker(pop))
+            if pop: container.attach(widget,i%4,i//4,1,1)
+            else: container.append(widget)
             self.tool_buttons[t].append(b)
             b.connect('toggled',lambda b,t=t:self.choose(t) if b.get_active() and not self.syncing_tools else None)
             if pop: b.connect('clicked',lambda b:pop.popdown())
+    def build_shape_picker(self,parent_pop=None):
+        # Native menu arrow, linked to the Shape toggle rather than a second tool.
+        menu=Gtk.MenuButton(); menu.set_icon_name('pan-down-symbolic')
+        self.describe(menu,'Choose shape: '+self.shape)
+        shape_pop=Gtk.Popover(); shape_body=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
+        self.margins(shape_body,10,10); shape_pop.set_child(shape_body); menu.set_popover(shape_pop)
+        self.shape_menus.append(menu)
+        grid=Gtk.Grid(column_spacing=4,row_spacing=4); shape_body.append(grid)
+        def select_shape(n):
+            self.set_shape(n); shape_pop.popdown()
+            if parent_pop is not None: parent_pop.popdown()
+        for i,n in enumerate(NAMES):
+            b=Gtk.Button(); d=Gtk.DrawingArea(content_width=34,content_height=34)
+            d.set_draw_func(lambda a,c,w,h,n=n:draw(c,dict(tool='Shape',shape=n,x=4,y=4,w=w-8,h=h-8,color=(.75,.2,.5),opacity=1,width=2,style='Outline')))
+            b.set_child(d); self.describe(b,n); b.connect('clicked',lambda b,n=n:select_shape(n)); grid.attach(b,i%5,i//5,1,1)
+        return menu
     def build_edit_controls(self,container,pop=None):
         actions=[('Smaller','shrink',lambda:self.modify(s=.85)),('Larger','expand',lambda:self.modify(s=1.18)),('Rotate 15 degrees','rotate-cw',lambda:self.modify(angle=math.pi/12)),('Delete selection (Delete)','trash-2',self.delete),('Edit text','file-pen',self.edit_text)]
         for i,(label,icon,fn) in enumerate(actions): self.button(container,label,icon,fn,position=(i%4,i//4) if pop else None,pop=pop)
@@ -175,7 +186,9 @@ class Window(Adw.ApplicationWindow):
         if changed: self.selected=None
         if hasattr(self,'area'): self.area.queue_draw()
     def set_shape(self,n):
-        self.shape=n; self.describe(self.shape_button,'Choose shape: '+n); self.choose('Shape')
+        self.shape=n
+        for menu in self.shape_menus: self.describe(menu,'Choose shape: '+n)
+        self.choose('Shape')
     def paint_color_preview(self,a,c,w,h):
         c.set_source_rgb(*self.color); c.arc(w/2,h/2,min(w,h)/2-1,0,2*math.pi); c.fill_preserve(); c.set_source_rgb(.45,.45,.45); c.set_line_width(1); c.stroke()
     def change_color(self,b):
