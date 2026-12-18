@@ -55,6 +55,7 @@ class Window(Adw.ApplicationWindow):
         self.margins(toolbar,8,6)
         root.append(toolbar)
         self.tool_buttons={t:[] for t in TOOLS}; self.syncing_tools=False; self.shape_menus=[]
+        self.compact_layout=False; self.edit_text_buttons=[]
         wide=Gtk.Box(spacing=2); toolbar.append(wide)
         self.build_tools(wide)
         # A compact tools popover replaces the full tool and selection-edit groups.
@@ -66,9 +67,11 @@ class Window(Adw.ApplicationWindow):
         compact.set_child(compact_content)
         compact_tools=Gtk.Grid(column_spacing=4,row_spacing=4); compact_body.append(compact_tools)
         self.build_tools(compact_tools,compact_pop)
-        compact_body.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-        edit_grid=Gtk.Grid(column_spacing=4,row_spacing=4); compact_body.append(edit_grid)
+        self.compact_edit=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
+        self.compact_edit.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        edit_grid=Gtk.Grid(column_spacing=4,row_spacing=4); self.compact_edit.append(edit_grid)
         self.build_edit_controls(edit_grid,compact_pop)
+        self.compact_edit.set_visible(False); compact_body.append(self.compact_edit)
 
         palette,palette_pop,palette_body=self.menu('Annotation color','palette'); toolbar.append(palette)
         rgba=Gdk.RGBA(); rgba.red,rgba.green,rgba.blue=self.color; rgba.alpha=1
@@ -88,16 +91,21 @@ class Window(Adw.ApplicationWindow):
         self.spin(settings,1,'Opacity %',5,100,self.opacity*100,lambda v:self.change('opacity',v/100))
         self.spin(settings,2,'Text size',8,200,self.font,lambda v:self.change('font',v))
         self.build_fill_controls(settings)
-        toolbar.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-        self.button(toolbar,'Undo (Ctrl+Z)','undo-2',self.undo); self.button(toolbar,'Redo (Ctrl+Shift+Z)','redo-2',self.redo)
-        wide_edit=Gtk.Box(spacing=2); toolbar.append(wide_edit); self.build_edit_controls(wide_edit)
+        self.wide_edit=wide_edit=Gtk.Box(spacing=4)
+        wide_edit.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        wide_edit_controls=Gtk.Box(spacing=2); wide_edit.append(wide_edit_controls)
+        self.build_edit_controls(wide_edit_controls)
+        wide_edit.set_visible(False); toolbar.append(wide_edit)
+        self.sync_edit_controls()
         # No scrolling toolbar: below this width, use the mobile-style popover.
         # Use sp rather than px so the breakpoint respects GNOME text scaling.
         bp=Adw.Breakpoint.new(Adw.BreakpointCondition.parse('max-width: 980sp'))
         def narrow(*_):
-            wide.set_visible(False); wide_edit.set_visible(False); compact.set_visible(True)
+            self.compact_layout=True
+            wide.set_visible(False); compact.set_visible(True); self.sync_edit_controls()
         def expanded(*_):
-            compact_pop.popdown(); compact.set_visible(False); wide.set_visible(True); wide_edit.set_visible(True)
+            self.compact_layout=False
+            compact_pop.popdown(); compact.set_visible(False); wide.set_visible(True); self.sync_edit_controls()
         bp.connect('apply',narrow); bp.connect('unapply',expanded); self.add_breakpoint(bp)
 
         self.stack=Gtk.Stack(); self.stack.set_vexpand(True); root.append(self.stack)
@@ -171,7 +179,20 @@ class Window(Adw.ApplicationWindow):
         return menu
     def build_edit_controls(self,container,pop=None):
         actions=[('Smaller','shrink',lambda:self.modify(s=.85)),('Larger','expand',lambda:self.modify(s=1.18)),('Rotate 15 degrees','rotate-cw',lambda:self.modify(angle=math.pi/12)),('Delete selection (Delete)','trash-2',self.delete),('Edit text','file-pen',self.edit_text)]
-        for i,(label,icon,fn) in enumerate(actions): self.button(container,label,icon,fn,position=(i%4,i//4) if pop else None,pop=pop)
+        for i,(label,icon,fn) in enumerate(actions):
+            b=self.button(container,label,icon,fn,position=(i%4,i//4) if pop else None,pop=pop)
+            if icon=='file-pen': self.edit_text_buttons.append(b)
+    def sync_edit_controls(self):
+        # Keep the separators and controls together so no empty group occupies
+        # space, including when switching between the two toolbar layouts.
+        selected=self.selected is not None and 0<=self.selected<len(self.objects)
+        is_text=selected and self.objects[self.selected]['tool']=='Text'
+        for b in self.edit_text_buttons: b.set_visible(is_text)
+        self.wide_edit.set_visible(selected and not self.compact_layout)
+        self.compact_edit.set_visible(selected and self.compact_layout)
+    def set_selection(self,index):
+        self.selected=index
+        self.sync_edit_controls()
     def build_fill_controls(self,settings):
         # Keep fill choices inside the existing popover; a Gtk.DropDown
         # opens a second modal popover and can leave the parent input grab stuck.
@@ -202,7 +223,7 @@ class Window(Adw.ApplicationWindow):
         finally: self.syncing_tools=False
         if hasattr(self,'compact_current'):
             self.compact_current.set_from_icon_name(icon_name(TOOLS[t])); self.describe(self.compact_button,'Tools and editing (current: '+t+')')
-        if changed: self.selected=None
+        if changed: self.set_selection(None)
         if hasattr(self,'area'): self.area.queue_draw()
     def set_shape(self,n):
         self.shape=n
@@ -284,7 +305,7 @@ class Window(Adw.ApplicationWindow):
                 if startup: self.cancel_startup_clipboard()
         self.clip.read_texture_async(self.startup_clipboard_cancellable if startup else None,done)
     def load_bytes(self,data):
-        p=GdkPixbuf.PixbufLoader.new(); p.write(data); p.close(); pix=p.get_pixbuf(); surf=cairo.ImageSurface(cairo.FORMAT_ARGB32,pix.get_width(),pix.get_height()); c=cairo.Context(surf); Gdk.cairo_set_source_pixbuf(c,pix,0,0); c.paint(); self.base=surf; self.objects=[]; self.undo_stack=[]; self.redo_stack=[]; self.selected=None; self.zoom=1; self.stack.set_visible_child_name('canvas'); self.refresh()
+        p=GdkPixbuf.PixbufLoader.new(); p.write(data); p.close(); pix=p.get_pixbuf(); surf=cairo.ImageSurface(cairo.FORMAT_ARGB32,pix.get_width(),pix.get_height()); c=cairo.Context(surf); Gdk.cairo_set_source_pixbuf(c,pix,0,0); c.paint(); self.base=surf; self.objects=[]; self.undo_stack=[]; self.redo_stack=[]; self.set_selection(None); self.zoom=1; self.stack.set_visible_child_name('canvas'); self.refresh()
     def load_file(self,f):
         self.cancel_startup_clipboard()
         try: self.load_serial+=1; ok,data,_=f.load_contents(None); self.load_bytes(data); return True
@@ -296,9 +317,9 @@ class Window(Adw.ApplicationWindow):
         if self.base: self.status.set_text(f'{self.base.get_width()} × {self.base.get_height()} px   |   {len(self.objects)} annotations'); self.area.queue_draw()
     def checkpoint(self): self.undo_stack.append((self.base,copy.deepcopy(self.objects))); self.undo_stack=self.undo_stack[-40:]; self.redo_stack=[]
     def undo(self):
-        if self.undo_stack: self.redo_stack.append((self.base,copy.deepcopy(self.objects))); self.base,self.objects=self.undo_stack.pop(); self.selected=None; self.refresh()
+        if self.undo_stack: self.redo_stack.append((self.base,copy.deepcopy(self.objects))); self.base,self.objects=self.undo_stack.pop(); self.set_selection(None); self.refresh()
     def redo(self):
-        if self.redo_stack: self.undo_stack.append((self.base,copy.deepcopy(self.objects))); self.base,self.objects=self.redo_stack.pop(); self.selected=None; self.refresh()
+        if self.redo_stack: self.undo_stack.append((self.base,copy.deepcopy(self.objects))); self.base,self.objects=self.redo_stack.pop(); self.set_selection(None); self.refresh()
     def set_zoom(self,z): self.zoom=max(.25,min(4,z)); self.area.queue_draw()
     def paint(self,a,c,w,h):
         c.set_source_rgb(.23,.24,.26); c.paint()
@@ -315,13 +336,16 @@ class Window(Adw.ApplicationWindow):
     def begin(self,g,x,y):
         if not self.base:return
         self.start=self.coords(x,y); px,py=self.start; self.draft=None; self.original=None
-        if not (0<=px<=self.base.get_width() and 0<=py<=self.base.get_height()): self.start=None; return
+        if not (0<=px<=self.base.get_width() and 0<=py<=self.base.get_height()):
+            self.start=None
+            if self.tool=='Select': self.set_selection(None); self.area.queue_draw()
+            return
         if self.tool=='Select':
-            self.selected=None
+            index=None
             for i in reversed(range(len(self.objects))):
                 bx,by,bw,bh=bounds(self.objects[i]); pad=max(8/self.scale,self.objects[i]['width']);
-                if bx-pad<=px<=bx+bw+pad and by-pad<=py<=by+bh+pad: self.selected=i; self.original=copy.deepcopy(self.objects[i]); break
-            self.area.queue_draw(); return
+                if bx-pad<=px<=bx+bw+pad and by-pad<=py<=by+bh+pad: index=i; self.original=copy.deepcopy(self.objects[i]); break
+            self.set_selection(index); self.area.queue_draw(); return
         if self.tool=='Text': return
         t=self.tool; self.draft=dict(tool=t,color=self.color,width=max(12,self.width*4) if t=='Highlighter' else self.width,opacity=min(.35,self.opacity) if t=='Highlighter' else self.opacity,shape=self.shape,style=self.style,x=px,y=py,w=0,h=0)
         if t in ('Pen','Highlighter','Arrow','Line'): self.draft['points']=[(px,py)]
@@ -367,7 +391,7 @@ class Window(Adw.ApplicationWindow):
     def modify(self,s=1,angle=0):
         if self.selected is not None: self.checkpoint(); o=self.objects[self.selected]; transform(o,s=s); o['angle']=o.get('angle',0)+angle; self.refresh()
     def delete(self):
-        if self.selected is not None: self.checkpoint(); self.objects.pop(self.selected); self.selected=None; self.refresh()
+        if self.selected is not None: self.checkpoint(); self.objects.pop(self.selected); self.set_selection(None); self.refresh()
     def crop(self,o):
         x,y,w,h=bounds(o); x1=max(0,int(x)); y1=max(0,int(y)); x2=min(self.base.get_width(),math.ceil(x+w)); y2=min(self.base.get_height(),math.ceil(y+h));
         if x2-x1<2 or y2-y1<2:return
