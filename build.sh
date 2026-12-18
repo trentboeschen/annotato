@@ -1,15 +1,16 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+VERSION=$(cat VERSION)
 out=${1:-.}
 mkdir -p "$out"
 root=$(mktemp -d)
 chmod 755 "$root"
 trap 'rm -rf "$root"' EXIT HUP INT TERM
 install -d "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/annotato" "$root/usr/share/applications" "$root/usr/share/icons/hicolor/scalable/apps" "$root/usr/share/doc/annotato"
-cat > "$root/DEBIAN/control" <<'CONTROL'
+cat > "$root/DEBIAN/control" <<CONTROL
 Package: annotato
-Version: 1.1.2
+Version: ${VERSION}
 Architecture: all
 Maintainer: Annotato contributors <maintainer@example.invalid>
 Section: graphics
@@ -32,4 +33,4 @@ install -m 644 packaging/*.svg "$root/usr/share/icons/hicolor/scalable/apps/"
 install -m 644 README.md "$root/usr/share/doc/annotato/README.md"
 cat LICENSE LUCIDE-LICENSE > "$root/usr/share/doc/annotato/copyright"
 install -m 644 LUCIDE-LICENSE "$root/usr/share/doc/annotato/LUCIDE-LICENSE"
-dpkg-deb --root-owner-group --build "$root" "$out/annotato_1.1.2_all.deb"
+dpkg-deb --root-owner-group --build "$root" "$out/annotato_${VERSION}_all.deb"
