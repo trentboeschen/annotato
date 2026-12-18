@@ -54,7 +54,7 @@ class Window(Adw.ApplicationWindow):
         toolbar=Gtk.Box(spacing=4)
         self.margins(toolbar,8,6)
         root.append(toolbar)
-        self.tool_buttons={t:[] for t in TOOLS}; self.syncing_tools=False; self.shape_menus=[]
+        self.tool_buttons={t:[] for t in TOOLS}; self.syncing_tools=False; self.shape_menus=[]; self.shape_icons=[]
         self.compact_layout=False; self.edit_text_buttons=[]
         wide=Gtk.Box(spacing=2); toolbar.append(wide)
         self.build_tools(wide)
@@ -63,7 +63,10 @@ class Window(Adw.ApplicationWindow):
         compact.set_visible(False); toolbar.append(compact)
         self.compact_button=compact
         self.compact_current=Gtk.Image.new_from_icon_name(icon_name(TOOLS[self.tool])); self.compact_current.set_pixel_size(18)
-        compact_content=Gtk.Box(spacing=6); compact_content.append(self.image('menu')); compact_content.append(self.compact_current)
+        self.compact_display=Gtk.Stack()
+        self.compact_display.add_named(self.compact_current,'tool')
+        self.compact_display.add_named(self.make_shape_icon(18),'shape')
+        compact_content=Gtk.Box(spacing=6); compact_content.append(self.image('menu')); compact_content.append(self.compact_display)
         compact.set_child(compact_content)
         compact_tools=Gtk.Grid(column_spacing=4,row_spacing=4); compact_body.append(compact_tools)
         self.build_tools(compact_tools,compact_pop)
@@ -151,10 +154,30 @@ class Window(Adw.ApplicationWindow):
         b=Gtk.MenuButton(); b.set_child(self.image(icon)); self.describe(b,label)
         pop=Gtk.Popover(); body=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8); self.margins(body,10,10); pop.set_child(body); b.set_popover(pop)
         return b,pop,body
+    def make_shape_icon(self,size=20):
+        # Draw the exact annotation artwork at toolbar-icon size. The theme's
+        # foreground (not the current annotation color or fill) keeps the
+        # outline consistent with the other toolbar tools.
+        icon=Gtk.DrawingArea(content_width=size,content_height=size)
+        icon.set_halign(Gtk.Align.CENTER); icon.set_valign(Gtk.Align.CENTER)
+        icon.set_can_target(False)
+        icon.set_draw_func(self.draw_active_shape_icon)
+        self.shape_icons.append(icon)
+        return icon
+    def draw_active_shape_icon(self,widget,c,w,h):
+        if min(w,h)<=4: return
+        rgba=widget.get_color()
+        side=min(w,h)-4
+        draw(c,dict(tool='Shape',shape=self.shape,x=(w-side)/2,y=(h-side)/2,w=side,h=side,
+                    color=(rgba.red,rgba.green,rgba.blue),opacity=rgba.alpha,width=1.8,style='Outline'))
     def build_tools(self,container,pop=None):
         group=None
         for i,(t,icon) in enumerate(TOOLS.items()):
-            b=Gtk.ToggleButton(); b.set_child(self.image(icon)); self.describe(b,t)
+            b=Gtk.ToggleButton()
+            if t=='Shape':
+                b.set_child(self.make_shape_icon()); self.describe(b,'Shape: '+self.shape)
+            else:
+                b.set_child(self.image(icon)); self.describe(b,t)
             if group is not None: b.set_group(group)
             else: group=b
             widget=b
@@ -227,11 +250,20 @@ class Window(Adw.ApplicationWindow):
             for b in self.tool_buttons[t]: b.set_active(True)
         finally: self.syncing_tools=False
         if hasattr(self,'compact_current'):
-            self.compact_current.set_from_icon_name(icon_name(TOOLS[t])); self.describe(self.compact_button,'Tools and editing (current: '+t+')')
+            if t=='Shape':
+                self.compact_display.set_visible_child_name('shape')
+                label='Shape: '+self.shape
+            else:
+                self.compact_current.set_from_icon_name(icon_name(TOOLS[t]))
+                self.compact_display.set_visible_child_name('tool')
+                label=t
+            self.describe(self.compact_button,'Tools and editing (current: '+label+')')
         if changed: self.set_selection(None)
         if hasattr(self,'area'): self.area.queue_draw()
     def set_shape(self,n):
         self.shape=n
+        for icon in self.shape_icons: icon.queue_draw()
+        for button in self.tool_buttons['Shape']: self.describe(button,'Shape: '+n)
         for menu in self.shape_menus: self.describe(menu,'Choose shape: '+n)
         self.choose('Shape')
     def update_palette_icon(self):
