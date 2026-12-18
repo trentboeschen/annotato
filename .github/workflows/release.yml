@@ -1,0 +1,64 @@
+name: Build and Release Annotato
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            python3-cairo \
+            python3-cairosvg \
+            python3-pil \
+            desktop-file-utils
+
+      - name: Run tests
+        run: |
+          /usr/bin/python3 -m unittest discover -s tests -v
+
+      - name: Build Debian package
+        run: |
+          sh build.sh dist
+
+      - name: Validate package
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PACKAGE="dist/annotato_${VERSION}_all.deb"
+
+          test -f "$PACKAGE"
+          test "$(dpkg-deb -f "$PACKAGE" Version)" = "$VERSION"
+          dpkg-deb --info "$PACKAGE"
+          dpkg-deb --contents "$PACKAGE"
+
+          desktop-file-validate packaging/*.desktop
+
+      - name: Generate checksum
+        run: |
+          cd dist
+          sha256sum *.deb > SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/*.deb \
+            dist/SHA256SUMS \
+            --verify-tag \
+            --title "Annotato $GITHUB_REF_NAME" \
+            --generate-notes
