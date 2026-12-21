@@ -1,5 +1,6 @@
 /dist/
 *.deb
+*.rpm
 __pycache__/
 *.pyc
 /app/generated_shapes.py

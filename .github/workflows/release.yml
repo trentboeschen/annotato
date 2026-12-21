@@ -53,16 +53,50 @@ jobs:
           dpkg-deb --info "$PACKAGE"
           dpkg-deb --contents "$PACKAGE"
           desktop-file-validate packaging/*.desktop
+      - name: Build Fedora RPM
+        run: |
+          mkdir -p dist
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            -v "$GITHUB_WORKSPACE/dist:/out" \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            quay.io/fedora/fedora:44 bash -euc '
+              dnf -y install rpm-build redhat-rpm-config tar gzip \
+                python3 python3-cairo python3-cairosvg python3-pillow desktop-file-utils
+              sh /src/build-rpm.sh /tmp/rpm-output
+              install -m 0644 -o "$HOST_UID" -g "$HOST_GID" /tmp/rpm-output/*.rpm /out/
+            '
+          test -f "dist/annotato-$(cat VERSION)-1.noarch.rpm"
+      - name: Validate Fedora installation
+        run: |
+          # Verify the same noarch RPM on both supported Fedora releases.
+          # Only local-package signature enforcement is relaxed for this unsigned build.
+          for fedora in 44 45; do
+            docker run --rm \
+              -v "$GITHUB_WORKSPACE/dist:/packages:ro" \
+              -e VERSION="$(cat VERSION)" \
+              "quay.io/fedora/fedora:$fedora" bash -euc '
+                dnf -y --setopt=localpkg_gpgcheck=0 install "/packages/annotato-$VERSION-1.noarch.rpm"
+                test "$(rpm -q --qf "%{VERSION}" annotato)" = "$VERSION"
+                test -x /usr/bin/annotato
+                desktop-file-validate /usr/share/applications/org.annotato.Editor.desktop
+                command -v wl-copy
+                command -v xclip
+                PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/usr/share/annotato /usr/bin/python3 -c "import gi; gi.require_foreign(\"cairo\"); import main; from shapes import NAMES; assert NAMES"
+                dnf -y remove annotato
+                test ! -e /usr/bin/annotato
+              '
+          done
       - name: Generate checksums
         run: |
           cd dist
-          sha256sum *.deb shape-report.json shape-preview-*.png > SHA256SUMS
+          sha256sum *.deb *.rpm shape-report.json shape-preview-*.png > SHA256SUMS
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" dist/*.deb dist/SHA256SUMS dist/shape-report.json dist/shape-preview-*.png --clobber
+            gh release upload "$RELEASE_TAG" dist/*.deb dist/*.rpm dist/SHA256SUMS dist/shape-report.json dist/shape-preview-*.png --clobber
           else
-            gh release create "$RELEASE_TAG" dist/*.deb dist/SHA256SUMS dist/shape-report.json dist/shape-preview-*.png --verify-tag --title "Annotato $RELEASE_TAG" --generate-notes
+            gh release create "$RELEASE_TAG" dist/*.deb dist/*.rpm dist/SHA256SUMS dist/shape-report.json dist/shape-preview-*.png --verify-tag --title "Annotato $RELEASE_TAG" --generate-notes
           fi
